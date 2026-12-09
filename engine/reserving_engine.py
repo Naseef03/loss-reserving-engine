@@ -64,7 +64,7 @@ def cal_volavg(data_triangle, latest_n=[4, 3, 2]):
     idx = [str(data_triangle.columns[i]) + " - " + str(data_triangle.columns[i+1]) for i in range(data_triangle.shape[1]-1)]
     volavg = pd.DataFrame(index=idx)
 
-    for i in [4, 3, 2]:
+    for i in latest_n:
         volavg["Latest "+str(i)] = [data_triangle.iloc[:, colnum+1].dropna().tail(i).sum()/data_triangle.iloc[:, colnum].dropna().tail(i+1)[:-1].sum() 
                                            for colnum in range(data_triangle.shape[1]-1)]
 
@@ -147,6 +147,7 @@ def build_ultimate_table(data_triangle, devfactor, tail_factor=1.0):
         }, index=None)
 
     # Calculate Ultimate Claim
+    print(ultimate_table["Claims (current)"])
     ultimate_table["Projected Ultimate Claims"] = (ultimate_table["Claims (current)"] * ultimate_table["CDF to Ultimate"])
     return ultimate_table.reset_index(drop=True)
 

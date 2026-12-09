@@ -95,7 +95,7 @@ def xyz_reported_triangle():
     csv_path = DATA_DIR / "xyz_insurer_reported_ch7.csv"
     if not csv_path.exists():
         pytest.skip(f"Benchmark file not found at {csv_path}")
-    return pd.read_csv(csv_path, index_col=0)
+    return pd.read_csv(csv_path, index_col=0, skipinitialspace=True)
 
 
 @pytest.fixture
@@ -104,7 +104,7 @@ def xyz_paid_triangle():
     csv_path = DATA_DIR / "xyz_insurer_paid_ch7.csv"
     if not csv_path.exists():
         pytest.skip(f"Benchmark file not found at {csv_path}")
-    return pd.read_csv(csv_path, index_col=0)
+    return pd.read_csv(csv_path, index_col=0, skipinitialspace=True)
 
 
 # =============================================================================
