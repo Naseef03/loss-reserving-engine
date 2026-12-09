@@ -7,9 +7,9 @@ def cal_agetoage(data_triangle):
     agetoage = pd.DataFrame([(data_triangle.iloc[:, i+1] / data_triangle.iloc[:, i]) for i in range(data_triangle.shape[1]-1)]).T
 
     # Rename DataFrame columns with appropriate period 
-    agetoage.columns = ([data_triangle.columns[i] + " - " + data_triangle.columns[i+1] for i in range(data_triangle.shape[1]-1)])
+    agetoage.columns = ([str(data_triangle.columns[i]) + " - " + str(data_triangle.columns[i+1]) for i in range(data_triangle.shape[1]-1)])
 
-    return agetoage.round(3)
+    return agetoage
 
 
 def cal_simpavg(agetoage, latest_n = [5, 3, 2]):
@@ -50,7 +50,7 @@ def cal_medavg(agetoage, latest_n=[5]):
             else:
                 rows.append(last_n.sort_values()[1:-1].mean())
 
-        medavg["Latest "+str(i)+"x1"] = rows
+        medavg["Latest "+str(i)] = rows
 
     return medavg.T
 
@@ -61,7 +61,7 @@ def cal_volavg(data_triangle, latest_n=[4, 3, 2]):
     data_triangle: Triangular Data of values
     latest_n: list of latest n factors needed
     """
-    idx = [data_triangle.columns[i] + " - " + data_triangle.columns[i+1] for i in range(data_triangle.shape[1]-1)]
+    idx = [str(data_triangle.columns[i]) + " - " + str(data_triangle.columns[i+1]) for i in range(data_triangle.shape[1]-1)]
     volavg = pd.DataFrame(index=idx)
 
     for i in [4, 3, 2]:
@@ -109,10 +109,18 @@ def cal_devfactors(data_triangle):
         "Geometric Average": cal_geoavg(agetoage, latest_n=[3])
     })
 
-    return agetoage, avgfactors.round(3)
+    return agetoage, avgfactors
 
 
-def cal_projtable(data_triangle, devfactor):
+def cal_cdf(devfactor, columns, tailfactor=1.0):
+    factors = devfactor
+    factors["To Ult"] = tailfactor
+    cdf = factors[::-1].cumprod().iloc[::-1]
+    cdf.index = columns
+
+    return cdf
+
+def build_ultimate_table(data_triangle, devfactor, tail_factor=1.0):
     """
     Calculates the projection table with columns
         Accident Year,
@@ -127,13 +135,11 @@ def cal_projtable(data_triangle, devfactor):
     Output:
         - Projected table
     """
-    
-    cdf = devfactor[::-1].cumprod().iloc[::-1].round(3)
-    cdf.index = data_triangle.columns[:]
+    cdf = cal_cdf(devfactor, data_triangle.columns[:], tailfactor=tail_factor)
         
         
     # Table to use as for ultimate claims projection
-    projection_table = pd.DataFrame({
+    ultimate_table = pd.DataFrame({
         "Accident Year": data_triangle.index,
         "Age of Accident Year (currently)": data_triangle.columns[::-1],
         "Claims (current)": [data_triangle.iloc[i, :].dropna().iloc[-1] for i in range(data_triangle.shape[1])],
@@ -141,25 +147,29 @@ def cal_projtable(data_triangle, devfactor):
         }, index=None)
 
     # Calculate Ultimate Claim
-    projection_table["Projected Ultimate Claims"] = (projection_table["Claims (current)"] * projection_table["CDF to Ultimate"]).round()
-    return projection_table.reset_index(drop=True)
+    ultimate_table["Projected Ultimate Claims"] = (ultimate_table["Claims (current)"] * ultimate_table["CDF to Ultimate"])
+    return ultimate_table.reset_index(drop=True)
 
 
-def cal_dev_table(repocl_projection_table, paicl_projection_table):
-    dev_table = pd.DataFrame({
-        ("Accident Year", ""): repocl_projection_table["Accident Year"],
-        ("Claims (current)", "Reported"): repocl_projection_table["Claims (current)"],
-        ("Claims (current)", "Paid"): paicl_projection_table["Claims (current)"],
-        ("Projected Ultimate Claims", "Reported"): repocl_projection_table["Projected Ultimate Claims"],
-        ("Projected Ultimate Claims", "Paid"): paicl_projection_table["Projected Ultimate Claims"]
+def build_unpaid_table(reported_ult_table, paid_ult_table):
+    unpaid_table = pd.DataFrame({
+        ("Accident Year", ""): reported_ult_table["Accident Year"],
+        ("Claims (current)", "Reported"): reported_ult_table["Claims (current)"],
+        ("Claims (current)", "Paid"): paid_ult_table["Claims (current)"],
+        ("Projected Ultimate Claims", "Reported"): reported_ult_table["Projected Ultimate Claims"],
+        ("Projected Ultimate Claims", "Paid"): paid_ult_table["Projected Ultimate Claims"]
     })
 
-    dev_table[("Case Outstanding (Current)", "")] = dev_table[("Claims (current)", "Reported")] - dev_table[("Claims (current)", "Paid")]
+    unpaid_table[("Case Outstanding (Current)", "")] = unpaid_table[("Claims (current)", "Reported")] - unpaid_table[("Claims (current)", "Paid")]
 
-    dev_table[("IBNR", "Reported")] = dev_table[("Projected Ultimate Claims", "Reported")] - dev_table[("Claims (current)", "Reported")]
-    dev_table[("IBNR", "Paid")] = dev_table[("Projected Ultimate Claims", "Paid")] - dev_table[("Claims (current)", "Reported")]
+    unpaid_table[("IBNR", "Reported")] = unpaid_table[("Projected Ultimate Claims", "Reported")] - unpaid_table[("Claims (current)", "Reported")]
+    unpaid_table[("IBNR", "Paid")] = unpaid_table[("Projected Ultimate Claims", "Paid")] - unpaid_table[("Claims (current)", "Reported")]
 
-    dev_table[("Unpaid claims Estimate", "Reported")] = dev_table[("IBNR", "Reported")] + dev_table[("Case Outstanding (Current)")]
-    dev_table[("Unpaid claims Estimate", "Paid")] = dev_table[("IBNR", "Paid")] + dev_table[("Case Outstanding (Current)")]
+    unpaid_table[("Unpaid claims Estimate", "Reported")] = unpaid_table[("IBNR", "Reported")] + unpaid_table[("Case Outstanding (Current)")]
+    unpaid_table[("Unpaid claims Estimate", "Paid")] = unpaid_table[("IBNR", "Paid")] + unpaid_table[("Case Outstanding (Current)")]
 
-    return dev_table
+    return unpaid_table
+
+
+def build_reported_pct_table(devfactors, tail_factor=1.0):
+    return 1 / cal_cdf(devfactors, [*devfactors.index, "To Ult"], tailfactor=tail_factor)
